@@ -1,0 +1,3 @@
+sionna-rt @ git+https://github.com/zhouyou-gu/sionna-rt-maritime.git@sea-mirror-reflection
+wavespectra==4.4.3
+cupy-cuda12x==14.2.0; sys_platform == "linux"

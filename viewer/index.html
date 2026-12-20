@@ -1,0 +1,1046 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maritime Sionna Viewer</title>
+<script>if(new URLSearchParams(location.search).get('step')==='network')location.replace('network.html');</script>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1d2327; --muted: #69737a; --line: #d9dcd6;
+    --sea: #2f6f8f; --sea-soft: rgba(47,111,143,0.14); --direct: #c2410c; --reflect: #2563eb;
+    --flat: #8a9399; --band: rgba(37,99,235,0.13); --ship: #4b5563; --buoy: #d97706; --ok: #15803d; --run: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111417; --panel: #181c20; --ink: #e6e8ea; --muted: #9aa3aa; --line: #2c3238;
+      --sea: #5aa9cf; --sea-soft: rgba(90,169,207,0.16); --direct: #fb923c; --reflect: #60a5fa;
+      --flat: #7c858c; --band: rgba(96,165,250,0.16); --ship: #aab2b9; --buoy: #fbbf24; --ok: #4ade80; --run: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding-block: 20px 32px; padding-inline: 16px; }
+  /* Everything above the 3D scene has a fixed height, so changing text never moves the scene. */
+  header { display: flex; align-items: baseline; gap: 16px; height: 28px; margin-bottom: 10px; white-space: nowrap; overflow: hidden; }
+  header > * { flex: none; }
+  header #error { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+  .badge.running { color: var(--run); } .badge.done { color: var(--ok); }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 22px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; margin-bottom: 6px; }
+  .control { display: grid; grid-template-columns: 6.6em minmax(0, 1fr) 4.6em; align-items: center; gap: 8px; height: 32px; min-width: 0; }
+  .control .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .control select { width: 100%; }
+  .off { visibility: hidden; }
+  .buttons { display: flex; align-items: center; gap: 8px; height: 32px; white-space: nowrap; min-width: 0; }
+  .buttons label { display: flex; align-items: center; gap: 6px; }
+  .buttons button { min-width: 0; }
+  #play { min-width: 64px; }
+  .scenario-line { height: 1.45em; margin: 0 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  select, button, input[type=range] { font: inherit; color: inherit; max-width: 100%; }
+  select, button { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; min-width: 64px; }
+  input[type=range] { width: 100%; min-width: 0; margin: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 6px; margin-bottom: 12px; }
+  .panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; color: var(--muted); }
+  canvas { width: 100%; display: block; }
+  .readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .readout div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; height: 94px; overflow: hidden; }
+  .readout b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .readout span { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #error, .fail { color: var(--direct); }
+  #wiring { margin: -4px 0 12px; height: calc(2 * 1.45em); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .warning { border: 1px solid var(--run); color: var(--ink); background: color-mix(in srgb, var(--run) 12%, var(--panel));
+    border-radius: 10px; padding: 8px 14px; margin-bottom: 12px; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  #scene3d { position: relative; height: 460px; border-radius: 8px; overflow: hidden; background: var(--bg); }
+  #scene3d canvas { height: 100% !important; }
+  #scene3dMessage { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+  #scene3dMessage[hidden] { display: none; }
+  .legend3d { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); padding: 6px 2px 2px; }
+  .legend3d i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+</style>
+<script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Maritime Sionna Viewer</h1>
+    <span id="status" class="badge">loading</span>
+    <span id="progress" class="muted"></span>
+    <span id="error"></span>
+  </header>
+
+  <div id="warning" class="warning" hidden></div>
+  <div class="controls">
+    <label class="control" id="swellHeightControl"><span>Swell height</span><input id="swellHeight" type="range" min="0" max="0" value="0"><span id="swellHeightLabel" class="value"></span></label>
+    <label class="control" id="swellLengthControl"><span>Swell length</span><input id="swellLength" type="range" min="0" max="0" value="0"><span id="swellLengthLabel" class="value"></span></label>
+    <label class="control" id="buoyDiameterControl"><span>Buoy float</span><input id="buoyDiameter" type="range" min="0" max="0" value="0"><span id="buoyDiameterLabel" class="value"></span></label>
+    <label class="control"><span>Ship distance</span><input id="distance" type="range" min="0" max="0" value="0"><span id="distanceLabel" class="value"></span></label>
+    <label class="control" id="polarizationControl"><span>Polarization</span><select id="polarization"></select><span class="value"></span></label>
+    <label class="control" id="seaControl"><span>Sea</span><select id="sea"></select><span class="value"></span></label>
+    <label class="control"><span>Speed</span><input id="speed" type="range" min="0" max="7" value="4"><span id="speedLabel" class="value">1× real</span></label>
+    <label class="control"><span>3D height ×</span><input id="exaggeration" type="range" min="1" max="100" value="30"><span id="exaggerationLabel" class="value">30</span></label>
+    <div class="buttons"><button id="play">Pause</button><label><input id="snapshotsOnly" type="checkbox"> Sionna snapshots only</label></div>
+    <div class="buttons"><label><input id="autoHeight" type="checkbox" checked> automatic 3D height</label></div>
+    <div class="buttons">3D view <button id="viewBuoy">Buoy</button><button id="viewLink">Link</button><button id="viewWhole">Whole sea</button></div>
+  </div>
+  <div id="scenarioName" class="muted scenario-line"></div>
+
+  <div class="readout">
+    <div><b id="rTime">–</b><span id="rTimeNote">time in wave period</span></div>
+    <div><b id="rHeight">–</b><span>buoy antenna height</span></div>
+    <div><b id="rTilt">–</b><span id="rTiltNote">buoy tilt</span></div>
+    <div><b id="rGain">–</b><span>path gain at ship</span></div>
+    <div><b id="rShip">–</b><span id="rShipNote">ship antenna height, pitch</span></div>
+    <div><b id="rDoppler">–</b><span>largest Doppler shift</span></div>
+  </div>
+  <p id="wiring" class="muted"></p>
+
+  <div class="panel">
+    <h2>3D scene: the mesh Sionna traces against and Sionna's own paths (drag to orbit, scroll to zoom, right-drag to pan; heights exaggerated)</h2>
+    <div id="scene3d"><div id="scene3dMessage">loading 3D view…</div></div>
+    <div class="legend3d">
+      <span><i style="background: var(--direct)"></i>direct path</span>
+      <span><i style="background: var(--reflect)"></i>sea reflection (dot: where it bounces)</span>
+      <span><i style="background: var(--buoy)"></i>buoy antenna and mast</span>
+      <span><i style="background: var(--ship)"></i>ship antennas (bright: nearest the distance slider)</span>
+      <span>ray width: path power relative to the strongest path</span>
+    </div>
+  </div>
+  <div class="panel">
+    <h2 id="closeupTitle">Buoy close-up at true scale</h2>
+    <canvas id="closeup" height="230"></canvas>
+  </div>
+  <div class="panel">
+    <h2>Side view overview: distance on a log scale so near and far fit together; heights exaggerated</h2>
+    <canvas id="side" height="260"></canvas>
+  </div>
+  <div class="panel">
+    <h2>Channel impulse response and taps</h2>
+    <div class="pair"><canvas id="cir" height="230"></canvas><canvas id="taps" height="230"></canvas></div>
+  </div>
+  <div class="panel">
+    <h2 id="cfrTitle">Frequency response |H(f)| from Sionna's paths</h2>
+    <div class="pair"><canvas id="cfrBand" height="230"></canvas><canvas id="cfrWide" height="230"></canvas></div>
+  </div>
+  <div class="panel">
+    <h2>Path gain against distance: now (solid), the range over all snapshots (shaded), the flat sea with the buoy still (dashed)</h2>
+    <canvas id="gain" height="300"></canvas>
+  </div>
+  <p class="muted" id="note"></p>
+</main>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const step = params.get("step") || "step7_sea_buoy_ship";  // waves in the scene, buoy and ship moving
+  const src = params.get("src") || `../results/${step}/viz.json`;
+  const $ = id => document.getElementById(id);
+  const FONT = "11.5px system-ui, sans-serif";
+  // Theme colours, read once per colour scheme; shared with the 3D module.
+  let colours = {};
+  const css = name => colours[name] ??= getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  window.vizCss = css;
+  // Everything drawn comes from the step's files as it wrote them from Sionna's output. A missing
+  // field or a mis-shaped array is shown as an error; the viewer never substitutes a default.
+  // viz.json holds the header and an index of the scenarios; each scenario is its own file.
+  const HEADER = ["title", "status", "run", "updated", "frequency_hz", "tap_bandwidth_hz", "tap_lags", "buoy_x_m",
+                  "buoy_antenna_above_water_m", "ship_antenna_height_m", "sea", "distance_m", "flat_path_gain_db",
+                  "viewer_ship_indices", "scenarios_total", "scenarios"];
+  const INDEX = ["name", "polarization", "swell_height_m", "swell_length_m", "buoy_diameter_m", "sea_kind", "period_s", "file"];
+  const SCENARIO = ["name", "polarization", "swell_height_m", "swell_length_m", "buoy_diameter_m", "period_s", "sea_kind",
+                    "sea_segments", "snapshots", "ship_poses", "path_gain_db", "doppler_hz", "paths_3d", "taps_db"];
+  // The scenario controls. Each slider or menu steps through the values the step computed, nothing between.
+  const SLIDERS = [["swellHeight", "swell_height_m", v => `${v} m`], ["swellLength", "swell_length_m", v => `${v} m`],
+                   ["buoyDiameter", "buoy_diameter_m", v => v === 0 ? "point" : `${v} m`]];
+  const MENUS = [["polarization", "polarization", v => v], ["sea", "sea_kind", v => v === "swell" ? "waves" : "flat"]];
+  // Tolerances of the Sionna link check, set by viz.json's rounding (0.1 dB path gain, 0.01 dB and
+  // 0.01 degree per path, 1 cm points): measured at most 0.6 % and 6.5 mm on steps 5 to 7.
+  const AMPLITUDE_TOLERANCE = 0.02, SURFACE_TOLERANCE_M = 0.02;
+  const folder = src.slice(0, src.lastIndexOf("/") + 1);
+  // ?t=<seconds>&paused=1 opens at a given moment, paused (for sharing a moment).
+  let viz = null, scenario = null, playing = params.get("paused") !== "1", playTime = Number(params.get("t") || 0), lastNow = null, pollTimer = null;
+  let values = {}, chosen = null, request = 0, waiting = "waiting for Sionna's first scenario";
+  const loaded = new Map();       // run|file -> scenario data, the last 60 viewed
+  const drawnFor = new Map();     // canvas id -> what it shows now, so unchanged figures are not redrawn
+  const checks = new WeakMap(), bands = new WeakMap();   // per scenario: link check, path gain range
+
+  window.addEventListener("error", e => setText("error", "Viewer error: " + e.message));
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { colours = {}; drawnFor.clear(); draw(); });
+
+  function setText(id, text) { const el = $(id); if (el.textContent !== text) { el.textContent = text; el.title = text; } }
+  const fresh = (id, key) => drawnFor.get(id) === key ? false : (drawnFor.set(id, key), true);
+
+  // The CSS height comes from the markup's height attribute, read once: the drawing buffer is
+  // set to height x devicePixelRatio, which rewrites that attribute, so re-reading it would
+  // grow the canvas every frame on a Retina display.
+  function setupCanvas(canvas) {
+    if (!canvas.dataset.cssHeight) canvas.dataset.cssHeight = canvas.getAttribute("height");
+    const ratio = window.devicePixelRatio || 1, w = canvas.clientWidth, h = Number(canvas.dataset.cssHeight);
+    canvas.style.height = h + "px";
+    const bw = Math.round(w * ratio), bh = Math.round(h * ratio);
+    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+    const ctx = canvas.getContext("2d"); ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, w, h); ctx.font = FONT; ctx.textAlign = "left"; ctx.setLineDash([]);
+    return { ctx, w, h };
+  }
+  const canvasKey = id => [$(id).clientWidth, window.devicePixelRatio].join("|");
+
+  // Points [x, y] joined by straight lines; a null breaks the line.
+  function polyline(ctx, points) {
+    ctx.beginPath(); let pen = false;
+    for (const p of points) { if (!p) { pen = false; continue; } pen ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); pen = true; }
+    ctx.stroke();
+  }
+  function dot(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); }
+  function dbGrid(ctx, Y, low, high, step, left, right) {
+    ctx.strokeStyle = css("--line"); ctx.fillStyle = css("--muted"); ctx.lineWidth = 1;
+    for (let db = low; db <= high; db += step) { polyline(ctx, [[left, Y(db)], [right, Y(db)]]); ctx.fillText(`${Math.round(db)} dB`, 2, Y(db) + 4); }
+  }
+  const distanceText = d => d >= 1000 ? `${d / 1000} km` : `${d} m`;
+  // 1-2-5 ticks from lo to hi.
+  function distanceTicks(lo, hi) {
+    const ticks = [];
+    for (let e = Math.floor(Math.log10(lo)); 10 ** e <= hi; e++) for (const m of [1, 2, 5]) if (m * 10 ** e >= lo && m * 10 ** e <= hi) ticks.push(m * 10 ** e);
+    return ticks;
+  }
+
+  function headerProblems(data) {
+    const problems = HEADER.filter(k => !(k in data));
+    if (!problems.length) for (const s of data.scenarios) problems.push(...INDEX.filter(k => !(k in s)).map(k => `${s.name}: ${k}`));
+    return problems;
+  }
+
+  function scenarioProblems(s) {
+    const missing = SCENARIO.filter(k => !(k in s));
+    if (missing.length) return missing;
+    const n = s.snapshots.length, ships = viz.viewer_ship_indices.length, distances = viz.distance_m.length, problems = [];
+    if (!["flat", "swell"].includes(s.sea_kind)) problems.push(`sea kind "${s.sea_kind}"`);
+    if (![s.path_gain_db, s.doppler_hz, s.paths_3d, s.taps_db, s.ship_poses].every(a => a.length === n)
+        || s.ship_poses.some(q => q.length !== ships)
+        || s.path_gain_db.some(g => g.length !== distances) || s.paths_3d.some(p => p.length !== ships)
+        || s.taps_db.some(t => t.length !== ships)) problems.push("array shapes");
+    return problems;
+  }
+
+  async function load() {
+    clearTimeout(pollTimer);
+    let data;
+    try {
+      const response = await fetch(src + "?t=" + Date.now(), { cache: "no-store" });
+      if (!response.ok) throw new Error(`${response.status} for ${src}`);
+      data = await response.json();
+    } catch (err) {
+      setText("error", "Waiting for data: " + err.message);
+      pollTimer = setTimeout(load, 2000); return;
+    }
+    const problems = headerProblems(data);
+    if (problems.length) {
+      setText("error", `Cannot show ${src}: it lacks ${problems.join(", ")} (written by an older step script? rerun the step)`);
+      pollTimer = setTimeout(load, 2000); return;
+    }
+    const first = viz === null;
+    viz = data; setText("error", ""); drawnFor.clear();
+    render(first);
+    if (viz.status !== "done") pollTimer = setTimeout(load, 2000);
+  }
+
+  function render(first) {
+    setText("title", viz.title);
+    const done = viz.status === "done";
+    setText("status", done ? "done" : "live"); $("status").className = "badge " + (done ? "done" : "running");
+    setText("progress", `${viz.scenarios.length} of ${viz.scenarios_total} scenarios · updated ${viz.updated}`);
+    syncControls(first);
+    const slider = $("distance");
+    slider.max = viz.distance_m.length - 1;
+    if (first) slider.value = String(Math.round(viz.distance_m.length * 0.55));
+    // The banner keeps its place for the whole step; describeSea shows it only for wave scenarios.
+    $("warning").hidden = !viz.warning;
+    setText("warning", viz.warning ? "Unreliable path gain (Sionna limitation L5): " + viz.warning : "");
+    setText("cfrTitle", "Frequency response |H(f)|, computed here from Sionna's exported paths with the Paths.cfr sum "
+      + `(path amplitudes held at their ${viz.frequency_hz / 1e6} MHz values)`);
+    choose();
+  }
+
+  // Slider and menu ranges follow the scenarios computed so far and keep the values already chosen.
+  // First load: the scenario named by ?scenario=<name>, otherwise the newest one.
+  function syncControls(first) {
+    const start = (first && viz.scenarios.find(s => s.name === params.get("scenario"))) || viz.scenarios[viz.scenarios.length - 1];
+    for (const [id, key] of SLIDERS) {
+      const list = [...new Set(viz.scenarios.map(s => s[key]))].sort((a, b) => a - b), el = $(id);
+      const keep = values[key]?.[Number(el.value)];
+      values[key] = list;
+      el.max = String(Math.max(0, list.length - 1));
+      el.value = String(Math.max(0, list.indexOf(keep === undefined ? start?.[key] : keep)));
+      $(id + "Control").classList.toggle("off", list.length < 2);
+    }
+    for (const [id, key, text] of MENUS) {
+      const list = [...new Set(viz.scenarios.map(s => s[key]))].sort(), el = $(id);
+      const keep = el.value || start?.[key];
+      if (el.options.length !== list.length) el.innerHTML = list.map(v => `<option value="${v}">${text(v)}</option>`).join("");
+      if (list.includes(keep)) el.value = keep;
+      $(id + "Control").classList.toggle("off", list.length < 2);
+    }
+  }
+
+  // Load the scenario the controls point at, or say that Sionna has not computed that combination.
+  async function choose() {
+    if (!viz) return;                              // controls moved before the first data arrived
+    for (const [id, key, text] of SLIDERS) setText(id + "Label", values[key].length ? text(values[key][Number($(id).value)]) : "");
+    const want = {};
+    for (const [id, key] of SLIDERS) want[key] = values[key][Number($(id).value)];
+    for (const [id, key] of MENUS) want[key] = $(id).value;
+    const entry = viz.scenarios.find(s => Object.keys(want).every(key => s[key] === want[key]));
+    if (!entry) {
+      chosen = scenario = null;
+      waiting = viz.scenarios.length ? `Sionna has not computed this combination${viz.status === "done" ? "" : " yet"}` : "waiting for Sionna's first scenario";
+      setText("scenarioName", viz.scenarios.length ? `${waiting}: H ${want.swell_height_m} m, L ${want.swell_length_m} m, `
+        + `float ${want.buoy_diameter_m} m, ${want.polarization}, ${want.sea_kind === "swell" ? "waves" : "flat sea"}` : "");
+      setText("wiring", ""); draw(); return;
+    }
+    setText("scenarioName", `Scenario: ${entry.name}`);
+    const key = viz.run + "|" + entry.file;
+    if (chosen === key) return;
+    chosen = key;
+    const ticket = ++request;
+    if (!loaded.has(key)) { scenario = null; waiting = `loading Sionna scenario ${entry.name}…`; draw(); }
+    try {
+      let data = loaded.get(key);
+      if (!data) {
+        const response = await fetch(`${folder}${entry.file}?run=${viz.run}`);
+        if (!response.ok) throw new Error(`${response.status}`);
+        data = await response.json();
+        const problems = scenarioProblems(data);
+        if (problems.length) throw new Error(`it lacks ${problems.join(", ")}`);
+        loaded.set(key, data);
+        if (loaded.size > 60) loaded.delete(loaded.keys().next().value);
+      }
+      if (ticket !== request) return;             // the controls moved on meanwhile
+      scenario = data; playTime %= scenario.period_s;
+      showLinkCheck(); describeSea(); draw();
+    } catch (err) {
+      if (ticket === request) { chosen = null; setText("error", `Cannot show ${entry.file}: ${err.message}`); }
+    }
+  }
+
+  // Titles, note, and the L5 warning follow the sea in the chosen scenario's scene.
+  function describeSea() {
+    const wavy = scenario.sea_kind === "swell";
+    setText("closeupTitle", wavy
+      ? "Buoy close-up at true scale: the wave surface in Sionna's scene, the buoy riding it, and Sionna's paths with their bounce points on the waves"
+      : "Buoy close-up at true scale: the swell (dashed, not in Sionna's scene), the buoy's rise, fall and tilt, and Sionna's paths leaving it");
+    $("warning").classList.toggle("off", !wavy);
+    setText("note", (wavy
+      ? "The sea surface drawn is the wave mesh in Sionna's scene; reflection points are Sionna's own, on the wave faces."
+      : "The sea in the scene is flat; the dashed line is the swell that moves the buoy, which is not in the scene (Sionna limitation L5).")
+      + " Every ray drawn is one of Sionna's paths to the nearest ship whose paths were exported, at the ship's own position and tilt.");
+  }
+
+  // The swell that moves the buoy (the steps' swell model).
+  function swellZ(s, x, t) {
+    const k = 2 * Math.PI / s.swell_length_m, w = 2 * Math.PI / s.period_s;
+    return s.swell_height_m / 2 * Math.cos(k * x - w * t);
+  }
+
+  // Sea surface in Sionna's scene at time t: flat, or the faceted wave mesh Sionna traced
+  // (sea_segments facets with corners on the swell, straight between them).
+  function seaZ(s, x, t) {
+    if (s.sea_kind === "flat") return 0;
+    const m = viz.sea, n = s.sea_segments, step = (m.x_max_m - m.x_min_m) / n;
+    const k = Math.min(n - 1, Math.max(0, Math.floor((x - m.x_min_m) / step)));
+    const xa = m.x_min_m + k * step, za = swellZ(s, xa, t), zb = swellZ(s, xa + step, t);
+    return za + (zb - za) * (x - xa) / step;
+  }
+
+  // Frequency response at baseband frequency f (offset from the carrier), from Sionna's paths:
+  // H(f) = sum_i |a_i| exp(j(phase_i - 2 pi f tau_i)), Sionna's Paths.cfr. At f = 0, |H|^2 is Sionna's path gain.
+  function response(paths, f) {
+    let re = 0, im = 0;
+    for (const [power, , delayNs, phaseDeg] of paths) {
+      const amp = 10 ** (power / 20), ang = phaseDeg * Math.PI / 180 - 2 * Math.PI * f * delayNs * 1e-9;
+      re += amp * Math.cos(ang); im += amp * Math.sin(ang);
+    }
+    return Math.hypot(re, im);
+  }
+  const responseDb = (paths, f) => 20 * Math.log10(response(paths, f));
+
+  // Checks, over every snapshot and exported ship of a scenario, that the drawing is Sionna's
+  // output: the exported paths give back Sionna's path gain (the amplitude gap as a fraction of the
+  // summed path amplitudes, so deep nulls do not inflate it), the paths exist exactly where Sionna's
+  // path gain does, and every bounce point lies on the sea surface drawn.
+  function linkCheck(s) {
+    if (checks.has(s)) return checks.get(s);
+    const c = { amplitude: 0, surface: 0, pairs: 0, points: 0, disagree: 0, noPath: 0 };
+    s.snapshots.forEach((snap, i) => viz.viewer_ship_indices.forEach((ship, slot) => {
+      const paths = s.paths_3d[i][slot], g = s.path_gain_db[i][ship];
+      if (!paths.length || g === null) { if (paths.length || g !== null) c.disagree++; else c.noPath++; return; }
+      c.pairs++;
+      const sum = paths.reduce((total, p) => total + 10 ** (p[0] / 20), 0);
+      c.amplitude = Math.max(c.amplitude, Math.abs(response(paths, 0) - 10 ** (g / 20)) / sum);
+      for (const [, points] of paths) for (const q of points) {
+        c.points++; c.surface = Math.max(c.surface, Math.abs(q[2] - seaZ(s, q[0], snap.t)));
+      }
+    }));
+    c.ok = c.disagree === 0 && c.amplitude <= AMPLITUDE_TOLERANCE && c.surface <= SURFACE_TOLERANCE_M;
+    checks.set(s, c);
+    return c;
+  }
+
+  function showLinkCheck() {
+    const c = linkCheck(scenario);
+    setText("wiring", `Sionna link check (${scenario.name}): ${c.ok ? "passed" : "FAILED"}. At ${c.pairs} snapshot-ship pairs the exported paths give back `
+      + `Sionna's path gain within ${(100 * c.amplitude).toFixed(1)} % of the summed path amplitudes (limit ${100 * AMPLITUDE_TOLERANCE} %); `
+      + `${c.points} bounce points lie within ${(100 * c.surface).toFixed(1)} cm of the sea drawn (limit ${100 * SURFACE_TOLERANCE_M} cm)`
+      + (c.noPath ? `; ${c.noPath} pairs where Sionna found no path (shown as "no path")` : "")
+      + (c.disagree ? `; ${c.disagree} pairs where paths and path gain disagree on whether any path exists` : "") + ".");
+    $("wiring").className = c.ok ? "muted" : "fail";
+  }
+
+  // The exported ship (one of the few with Sionna paths) nearest the distance slider, as its position in the list.
+  function nearestSlot(shipIndex) {
+    const d = viz.distance_m, target = d[shipIndex];
+    return viz.viewer_ship_indices.reduce((best, s, j, all) => Math.abs(d[s] - target) < Math.abs(d[all[best]] - target) ? j : best, 0);
+  }
+
+  // Where playback is between two Sionna snapshots. Between them, pose, path gain, and paths are
+  // linearly interpolated for display; "Sionna snapshots only" holds each snapshot instead, sea included.
+  function playbackState() {
+    const s = scenario, n = s.snapshots.length, position = playTime / (s.period_s / n);
+    const i = Math.floor(position) % n, j = (i + 1) % n;
+    const frac = $("snapshotsOnly").checked ? 0 : position - Math.floor(position);
+    const a = s.snapshots[i], b = s.snapshots[j], mix = (p, q) => p + (q - p) * frac;
+    const pose = { t: frac ? playTime : a.t, x: mix(a.x, b.x), z: mix(a.z, b.z), tilt: mix(a.tilt, b.tilt) };
+    const ships = s.ship_poses[i].map((q, slot) => {
+      const r = s.ship_poses[j][slot];
+      return { x: mix(q[0], r[0]), z: mix(q[1], r[1]), tilt: mix(q[2], r[2]) };
+    });
+    // Where a ship has no path in either snapshot, there is nothing to interpolate: null (no path).
+    const gain = s.path_gain_db[i].map((g, k) => {
+      const next = s.path_gain_db[j][k];
+      return !frac ? g : g === null || next === null ? null : mix(g, next);
+    });
+    // Paths move toward snapshot j only when both snapshots have the same paths (count and bounces);
+    // otherwise snapshot i's paths are held, and the readout says so.
+    let held = 0;
+    const rays = s.paths_3d[i].map((paths, slot) => {
+      const other = s.paths_3d[j][slot];
+      if (!frac) return paths;
+      if (other.length !== paths.length || other.some((p, k) => p[1].length !== paths[k][1].length)) { held++; return paths; }
+      return paths.map(([power, points, delay, phase], k) => [mix(power, other[k][0]),
+        points.map((q, u) => q.map((c, v) => mix(c, other[k][1][u][v]))), delay, phase]);
+    });
+    return { i, j, frac, pose, ships, gain, rays, held };
+  }
+
+  // Sionna's paths to the exported ship in slot, in the x-z plane: the route from the buoy antenna
+  // through its bounce points to the ship antenna.
+  function routes(state, slot) {
+    const ship = [state.ships[slot].x, state.ships[slot].z];
+    return state.rays[slot].map(([power, points]) => {
+      const bounces = points.map(q => [q[0], q[2]]);
+      return { power, bounces, route: [[state.pose.x, state.pose.z], ...bounces, ship] };
+    });
+  }
+
+  function drawCloseup(state, slot) {
+    const { ctx, w, h } = setupCanvas($("closeup"));
+    const s = scenario, pose = state.pose, wavy = s.sea_kind === "swell", mast = viz.buoy_antenna_above_water_m;
+    const a = s.swell_height_m / 2;
+    const zTop = a + mast + 1.5, zBottom = -a - 2;
+    const scale = (h - 24) / (zTop - zBottom);               // pixels per metre, the same on both axes
+    const xLeft = viz.buoy_x_m - 0.3 * w / scale;
+    const X = x => (x - xLeft) * scale, Z = z => 12 + (zTop - z) * scale;
+    const across = z => Array.from({ length: Math.floor(w / 2) + 1 }, (_, k) => [2 * k, Z(z(xLeft + 2 * k / scale))]);
+    // The sea surface in Sionna's scene.
+    const surface = across(x => seaZ(s, x, pose.t));
+    ctx.fillStyle = css("--sea-soft"); ctx.beginPath(); ctx.moveTo(0, h);
+    for (const [x, y] of surface) ctx.lineTo(x, y);
+    ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = css("--sea"); ctx.lineWidth = wavy ? 2 : 1.5; polyline(ctx, surface);
+    // The swell that moves the buoy, when it is not in the scene.
+    if (!wavy) { ctx.setLineDash([6, 5]); ctx.lineWidth = 2; polyline(ctx, across(x => swellZ(s, x, pose.t))); ctx.setLineDash([]); }
+    // Sionna's paths leaving the antenna, at their true angles.
+    ctx.lineWidth = 2;
+    const paths = routes(state, slot);
+    for (const { bounces, route } of paths) {
+      ctx.strokeStyle = bounces.length ? css("--reflect") : css("--direct");
+      polyline(ctx, route.map(([x, z]) => [X(x), Z(z)]));
+      ctx.fillStyle = css("--reflect");
+      for (const [x, z] of bounces) dot(ctx, X(x), Z(z), 4);
+    }
+    // Buoy: float (1 m radius) and mast along the tilt, both to scale.
+    const bx = pose.x, bz = pose.z, baseX = bx - Math.sin(pose.tilt) * mast, baseZ = bz - Math.cos(pose.tilt) * mast;
+    ctx.fillStyle = css("--buoy"); ctx.strokeStyle = css("--buoy");
+    ctx.save(); ctx.translate(X(baseX), Z(baseZ)); ctx.rotate(pose.tilt);
+    const floatRadius = (s.buoy_diameter_m || 2) / 2;
+    ctx.beginPath(); ctx.ellipse(0, 0.25 * scale, floatRadius * scale, 0.5 * scale, 0, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+    ctx.lineWidth = 3; polyline(ctx, [[X(baseX), Z(baseZ)], [X(bx), Z(bz)]]);
+    dot(ctx, X(bx), Z(bz), 5);
+    // Scale bar and labels.
+    ctx.fillStyle = css("--muted"); ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1.5; ctx.font = "12px system-ui, sans-serif";
+    const barX = w - 16 - scale * 5;
+    polyline(ctx, [[barX, h - 10], [w - 16, h - 10]]); ctx.fillText("5 m", barX, h - 14);
+    ctx.fillText(`antenna ${bz.toFixed(2)} m above ${wavy ? "mean sea level" : "the flat sea"}`, X(bx) + 10, Z(bz) - 8);
+    ctx.fillStyle = css("--direct"); ctx.textAlign = "right";
+    ctx.fillText(`toward the ship at ${Math.round(viz.distance_m[viz.viewer_ship_indices[slot]])} m`, w - 12, 16);
+    if (!paths.some(p => p.bounces.length)) {
+      ctx.fillStyle = css("--reflect");
+      ctx.fillText(`Sionna found no sea reflection to this ship in snapshot ${state.i + 1}`, w - 12, 32);
+    }
+  }
+
+  // Side view on a log distance axis (1 m to the farthest ship), heights linear and exaggerated,
+  // so the buoy, the reflection point, and ships from 50 m to 5 km all get readable room.
+  // Straight rays in space are drawn by sampling them along their length and mapping each point.
+  function drawSide(state, slot) {
+    const { ctx, w, h } = setupCanvas($("side"));
+    const s = scenario, pose = state.pose, wavy = s.sea_kind === "swell";
+    const dist = viz.distance_m, x0 = viz.buoy_x_m, d = dist[viz.viewer_ship_indices[slot]];
+    const left = 52, right = 34, top = 26, bottom = 30, dMin = 1, dMax = dist[dist.length - 1];
+    const a = s.swell_height_m / 2;
+    const zTop = viz.ship_antenna_height_m + 3, zBottom = -Math.max(3, a + 1);
+    const lx0 = Math.log10(dMin), lx1 = Math.log10(dMax);
+    // Distance from the buoy -> pixels; 0 to 1 m is squeezed into the gap left of the axis.
+    const X = r => r <= dMin ? left - 14 + 14 * Math.max(r, 0) / dMin
+                             : left + (Math.log10(r) - lx0) / (lx1 - lx0) * (w - left - right);
+    const Z = z => top + (zTop - z) / (zTop - zBottom) * (h - top - bottom);
+    const pxPerMetre = r => (w - left - right) / ((lx1 - lx0) * Math.LN10 * Math.max(r, dMin));
+
+    // Sea at mean level and the distance grid: decades from 1 m, and the farthest ship.
+    ctx.fillStyle = css("--sea-soft"); ctx.fillRect(0, Z(0), w, h - Z(0));
+    ctx.strokeStyle = css("--line"); ctx.fillStyle = css("--muted"); ctx.lineWidth = 1;
+    const ticks = []; for (let r = dMin; r < dMax; r *= 10) ticks.push(r);
+    for (const r of [...ticks, dMax]) { polyline(ctx, [[X(r), top], [X(r), Z(0)]]); ctx.fillText(distanceText(r), X(r) - (r === 1 ? 2 : 10), h - 10); }
+    ctx.fillText("0", left - 22, h - 10);
+    ctx.strokeStyle = css("--sea"); ctx.lineWidth = 1.5; polyline(ctx, [[0, Z(0)], [w, Z(0)]]);
+
+    // The swell: the scene surface when the sea is wavy, otherwise only what moves the buoy (dashed).
+    // Drawn where a wavelength spans at least 10 pixels on this axis; farther out, a band showing its height.
+    let rDense = dMax;
+    for (let r = dMin; r < dMax; r *= 1.02) if (s.swell_length_m * pxPerMetre(r) < 10) { rDense = r; break; }
+    ctx.fillStyle = css("--sea-soft"); ctx.fillRect(X(rDense), Z(a), X(dMax) - X(rDense), Z(-a) - Z(a));
+    ctx.strokeStyle = css("--sea"); ctx.lineWidth = wavy ? 2 : 1.5; ctx.setLineDash(wavy ? [] : [4, 4]);
+    const profile = [];
+    for (let px = left - 14; px <= X(rDense); px += 1) {
+      const r = px < left ? (px - (left - 14)) / 14 * dMin : 10 ** (lx0 + (px - left) / (w - left - right) * (lx1 - lx0));
+      profile.push([px, Z(wavy ? seaZ(s, x0 + r, pose.t) : swellZ(s, x0 + r, pose.t))]);
+    }
+    polyline(ctx, profile); ctx.setLineDash([]);
+    if (rDense < dMax) { ctx.fillStyle = css("--muted"); ctx.textAlign = "right";
+      ctx.fillText(`swell ±${a.toFixed(2)} m, too fine to draw here`, w - right, Z(-a) + 14); ctx.textAlign = "left"; }
+
+    // Sionna's paths to this ship; each reflection sits on the sea drawn.
+    // The ship as it moves: antenna at its pose, hull at the waterline below it (mast drawn vertical here).
+    const bz = pose.z, ship = state.ships[slot], sz = ship.z, sd = ship.x - x0;
+    const hullZ = sz - Math.cos(ship.tilt) * viz.ship_antenna_height_m;
+    const ray = (r1, z1, r2, z2) => polyline(ctx, Array.from({ length: 201 }, (_, k) =>
+      [X(r1 + (r2 - r1) * k / 200), Z(z1 + (z2 - z1) * k / 200)]));
+    const at = r => r < 10 ? r.toFixed(1) : Math.round(r);
+    ctx.lineWidth = 2;
+    let strongest = null;
+    for (const { power, bounces, route } of routes(state, slot)) {
+      ctx.strokeStyle = bounces.length ? css("--reflect") : css("--direct");
+      for (let k = 1; k < route.length; k++) ray(route[k - 1][0] - x0, route[k - 1][1], route[k][0] - x0, route[k][1]);
+      ctx.fillStyle = css("--reflect");
+      for (const [x, z] of bounces) dot(ctx, X(x - x0), Z(z), 4);
+      if (bounces.length && (!strongest || power > strongest[0])) strongest = [power, bounces[0][0] - x0];
+    }
+    if (!strongest) {
+      ctx.fillStyle = css("--reflect");
+      ctx.fillText(`Sionna found no sea reflection to this ship in snapshot ${state.i + 1}`, left, Z(-a) + 16);
+    } else {
+      ctx.fillStyle = css("--reflect");
+      if (wavy) ctx.fillText(`strongest reflection ${at(strongest[1])} m out, on a wave face`, X(strongest[1]) - 60, Z(-a) + 16);
+      else ctx.fillText(`reflects ${at(strongest[1])} m out`, X(strongest[1]) - 30, Z(0) + 16);
+    }
+
+    // Buoy at distance 0 (mast drawn vertical here; its tilt shows in the close-up), ship at d.
+    const mast = viz.buoy_antenna_above_water_m;
+    ctx.strokeStyle = css("--buoy"); ctx.fillStyle = css("--buoy"); ctx.lineWidth = 3;
+    polyline(ctx, [[X(0), Z(bz - mast)], [X(0), Z(bz)]]);
+    ctx.beginPath(); ctx.ellipse(X(0), Z(bz - mast), 7, 5, 0, 0, 2 * Math.PI); ctx.fill();
+    dot(ctx, X(0), Z(bz), 4);
+    ctx.fillStyle = css("--ship"); ctx.strokeStyle = css("--ship");
+    ctx.beginPath(); ctx.moveTo(X(sd) - 16, Z(hullZ + 3)); ctx.lineTo(X(sd) + 16, Z(hullZ + 3)); ctx.lineTo(X(sd) + 10, Z(hullZ - 1)); ctx.lineTo(X(sd) - 10, Z(hullZ - 1)); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = 2; polyline(ctx, [[X(sd), Z(hullZ + 3)], [X(sd), Z(sz)]]);
+    dot(ctx, X(sd), Z(sz), 4);
+    ctx.fillStyle = css("--muted");
+    ctx.fillText(`buoy ${bz.toFixed(2)} m`, 4, Z(bz) - 10);
+    ctx.fillText(`ship ${Math.round(d)} m (nearest with Sionna paths)`, Math.min(X(sd) - 24, w - 230), Z(sz) - 10);
+    ctx.fillStyle = css("--direct"); ctx.fillText("direct path", left, 14);
+    ctx.fillStyle = css("--reflect"); ctx.fillText("sea reflection", left + 90, 14);
+    ctx.fillStyle = css("--muted"); ctx.textAlign = "right";
+    ctx.fillText("distance from the buoy, log scale (straight rays look curved)", w - right, 14);
+  }
+
+  // Channel impulse response: each Sionna path at its delay after the first path, height = its power.
+  function drawCir(state, slot) {
+    if (!fresh("cir", [scenario.name, state.i, slot, canvasKey("cir")].join("|"))) return;
+    const { ctx, w, h } = setupCanvas($("cir"));
+    const paths = scenario.paths_3d[state.i][slot];
+    const left = 48, right = 12, top = 22, bottom = 34;
+    ctx.fillStyle = css("--muted");
+    ctx.fillText(`CIR, ship ${Math.round(viz.distance_m[viz.viewer_ship_indices[slot]])} m, Sionna snapshot ${state.i + 1}: ${paths.length} path${paths.length === 1 ? "" : "s"}`, left, 14);
+    if (!paths.length) { ctx.fillText("Sionna found no path to this ship", left, h / 2); return; }
+    const high = Math.ceil(Math.max(...paths.map(p => p[0])) / 5) * 5 + 2, low = high - 45;
+    const span = Math.max(0.1, 1.25 * Math.max(...paths.map(p => p[2])));
+    const X = ns => left + ns / span * (w - left - right), Y = db => top + (high - Math.max(db, low)) / (high - low) * (h - top - bottom);
+    dbGrid(ctx, Y, low, high, 10, left, w - right);
+    for (let k = 0; k <= 4; k++) { const ns = span * k / 4; ctx.fillText(ns < 1 ? ns.toFixed(2) : ns.toFixed(1), X(ns) - 8, h - 18); }
+    ctx.fillText("delay after the first path [ns]", w / 2 - 80, h - 4);
+    const stacked = {};                          // paths drawn on top of each other (within 2 px)
+    ctx.lineWidth = 3;
+    for (const [power, points, delay] of paths) {
+      ctx.strokeStyle = ctx.fillStyle = points.length ? css("--reflect") : css("--direct");
+      polyline(ctx, [[X(delay), Y(low)], [X(delay), Y(power)]]);
+      dot(ctx, X(delay), Y(power), 4);
+      const key = Math.round(X(delay) / 2) + ":" + Math.round(Y(power) / 2);
+      stacked[key] = { x: X(delay), y: Y(power), n: (stacked[key]?.n || 0) + 1 };
+    }
+    ctx.fillStyle = css("--muted");
+    for (const s of Object.values(stacked)) if (s.n > 1) ctx.fillText(`×${s.n}`, s.x + 6, s.y - 4);
+  }
+
+  // Sionna's taps (Paths.taps): the channel band-limited to the tap bandwidth and sampled at it.
+  function drawTaps(state, slot) {
+    if (!fresh("taps", [scenario.name, state.i, slot, canvasKey("taps")].join("|"))) return;
+    const { ctx, w, h } = setupCanvas($("taps"));
+    const taps = scenario.taps_db[state.i][slot], [l0] = viz.tap_lags, spacing = 1e6 / viz.tap_bandwidth_hz;
+    const left = 48, right = 12, top = 38, bottom = 34;
+    ctx.fillStyle = css("--muted");
+    ctx.fillText(`Sionna's taps at NB-IoT ${viz.tap_bandwidth_hz / 1e3} kHz (one tap every ${spacing.toFixed(2)} µs)`, left, 14);
+    const powers = taps.filter(db => db !== null);
+    if (!powers.length) { ctx.fillText("every tap is zero: Sionna found no path to this ship", left, h / 2); return; }
+    const high = Math.ceil(Math.max(...powers) / 5) * 5 + 2, low = high - 60;
+    const slotW = (w - left - right) / taps.length;
+    const Y = db => top + (high - Math.max(db, low)) / (high - low) * (h - top - bottom);
+    dbGrid(ctx, Y, low, high, 20, left, w - right);
+    taps.forEach((db, k) => {
+      const x = left + slotW * (k + 0.5);
+      ctx.fillStyle = css("--reflect");
+      if (db !== null) ctx.fillRect(x - slotW * 0.3, Y(db), slotW * 0.6, Y(low) - Y(db));
+      ctx.fillStyle = css("--muted"); ctx.fillText(db === null ? `${l0 + k} (0)` : `${l0 + k}`, x - 4, h - 18);
+    });
+    ctx.fillText("tap (lag in samples; 0 = first path)", w / 2 - 90, h - 4);
+    const spread = Math.max(0, ...scenario.paths_3d[state.i][slot].map(p => p[2])), spreadText = spread < 1 ? spread.toFixed(2) : spread.toFixed(1);
+    ctx.fillText(spread < spacing * 100
+      ? `paths span ${spreadText} ns, far below the ${Math.round(spacing * 1000)} ns tap spacing: one tap`
+      : `paths span ${spreadText} ns against the ${Math.round(spacing * 1000)} ns tap spacing`, left, 30);
+  }
+
+  function drawResponse(id, state, slot, halfSpanHz, title, markBandHz) {
+    if (!fresh(id, [scenario.name, state.i, slot, canvasKey(id)].join("|"))) return;
+    const { ctx, w, h } = setupCanvas($(id));
+    const paths = scenario.paths_3d[state.i][slot];
+    const left = 48, right = 12, top = 38, bottom = 34;
+    ctx.fillStyle = css("--muted");
+    ctx.fillText(title, left, 14);
+    if (!paths.length) { ctx.fillText("Sionna found no path to this ship", left, h / 2); return; }
+    const n = 400, freqs = Array.from({ length: n + 1 }, (_, k) => -halfSpanHz + 2 * halfSpanHz * k / n);
+    const db = freqs.map(f => responseDb(paths, f));
+    const hi = Math.max(...db), lo = Math.min(...db), ripple = hi - lo;
+    ctx.fillText(`variation across this span: ${ripple < 0.1 ? ripple.toFixed(3) : ripple.toFixed(1)} dB`, left, 30);
+    // Keep at least a 1 dB window so a flat response reads as flat.
+    const mid = (hi + lo) / 2, half = Math.max(0.5, (hi - lo) / 2 * 1.15);
+    const X = f => left + (f + halfSpanHz) / (2 * halfSpanHz) * (w - left - right);
+    const Y = v => top + (mid + half - v) / (2 * half) * (h - top - bottom);
+    ctx.strokeStyle = css("--line"); ctx.lineWidth = 1;
+    const label = f => halfSpanHz >= 1e6 ? `${(f / 1e6).toFixed(0)} MHz` : `${(f / 1e3).toFixed(0)} kHz`;
+    for (let k = 0; k <= 4; k++) {
+      const f = -halfSpanHz + halfSpanHz * k / 2;
+      polyline(ctx, [[X(f), top], [X(f), h - bottom]]);
+      ctx.fillText(label(f), X(f) - 18, h - 18);
+    }
+    for (const v of [mid - half, mid, mid + half]) ctx.fillText(`${v.toFixed(ripple < 1 ? 2 : 0)} dB`, 2, Y(v) + 4);
+    ctx.fillText(`offset from the ${viz.frequency_hz / 1e6} MHz carrier`, w / 2 - 80, h - 4);
+    if (markBandHz) {                                   // the NB-IoT channel, on the wide span
+      ctx.fillStyle = css("--band"); ctx.fillRect(X(-markBandHz / 2), top, Math.max(2, X(markBandHz / 2) - X(-markBandHz / 2)), h - top - bottom);
+      ctx.fillStyle = css("--muted"); ctx.fillText("NB-IoT", X(0) + 4, top + 12);
+    }
+    ctx.strokeStyle = css("--reflect"); ctx.lineWidth = 2;
+    polyline(ctx, db.map((v, k) => [X(freqs[k]), Y(v)]));
+  }
+
+  // Lowest and highest path gain over the snapshots per distance (null where no snapshot has a path),
+  // and the plot's range with the flat sea, per scenario.
+  function gainBand(s) {
+    if (bands.has(s)) return bands.get(s);
+    const band = viz.distance_m.map((_, k) => {
+      const g = s.path_gain_db.map(snap => snap[k]).filter(v => v !== null);
+      return g.length ? [Math.min(...g), Math.max(...g)] : null;
+    });
+    const all = [...band.filter(Boolean).flat(), ...viz.flat_path_gain_db[s.polarization].filter(v => v !== null)];
+    const result = { band, yMax: Math.ceil(Math.max(...all) / 10) * 10, yMin: Math.floor(Math.min(...all) / 10) * 10 };
+    bands.set(s, result);
+    return result;
+  }
+
+  function drawGain(shipIndex, now) {
+    const { ctx, w, h } = setupCanvas($("gain"));
+    const dist = viz.distance_m, flat = viz.flat_path_gain_db[scenario.polarization], { band, yMax, yMin } = gainBand(scenario);
+    const left = 52, right = 14, top = 10, bottom = 30;
+    const lx0 = Math.log10(dist[0]), lx1 = Math.log10(dist[dist.length - 1]);
+    const X = d => left + (Math.log10(d) - lx0) / (lx1 - lx0) * (w - left - right);
+    const Y = g => top + (yMax - g) / (yMax - yMin) * (h - top - bottom);
+    dbGrid(ctx, Y, yMin, yMax, 10, left, w - right);
+    for (const d of distanceTicks(dist[0], dist[dist.length - 1])) {
+      polyline(ctx, [[X(d), top], [X(d), h - bottom]]); ctx.fillText(distanceText(d), X(d) - 12, h - 10);
+    }
+    // The snapshot range, one filled polygon per run of distances where some snapshot has a path.
+    ctx.fillStyle = css("--band");
+    for (let k = 0; k < dist.length;) {
+      if (!band[k]) { k++; continue; }
+      let end = k; while (end + 1 < dist.length && band[end + 1]) end++;
+      ctx.beginPath();
+      for (let i = k; i <= end; i++) ctx.lineTo(X(dist[i]), Y(band[i][1]));
+      for (let i = end; i >= k; i--) ctx.lineTo(X(dist[i]), Y(band[i][0]));
+      ctx.closePath(); ctx.fill(); k = end + 1;
+    }
+    const line = values => polyline(ctx, values.map((g, i) => g === null ? null : [X(dist[i]), Y(g)]));
+    ctx.strokeStyle = css("--reflect"); ctx.lineWidth = 2; line(now);
+    ctx.strokeStyle = css("--flat"); ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); line(flat);
+    ctx.strokeStyle = css("--direct"); ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    polyline(ctx, [[X(dist[shipIndex]), top], [X(dist[shipIndex]), h - bottom]]); ctx.setLineDash([]);
+  }
+
+  function drawWaiting() {
+    for (const id of ["closeup", "side", "cir", "taps", "cfrBand", "cfrWide", "gain"]) {
+      if (!fresh(id, waiting + "|" + canvasKey(id))) continue;
+      const { ctx } = setupCanvas($(id));
+      ctx.fillStyle = css("--muted"); ctx.fillText(waiting, 12, 20);
+    }
+  }
+
+  function draw() {
+    if (!viz) return;
+    const shipIndex = Number($("distance").value);
+    setText("distanceLabel", `${Math.round(viz.distance_m[shipIndex])} m`);
+    if (!scenario) {
+      drawWaiting();
+      window.vizView = { viz, scenario: null, waiting };
+      document.dispatchEvent(new CustomEvent("viz:frame"));
+      return;
+    }
+    const slot = nearestSlot(shipIndex), state = playbackState(), t = state.pose.t, bw = viz.tap_bandwidth_hz;
+    drawCloseup(state, slot);
+    drawSide(state, slot);
+    drawGain(shipIndex, state.gain);
+    drawCir(state, slot); drawTaps(state, slot);
+    drawResponse("cfrBand", state, slot, bw / 2, `NB-IoT channel (${bw / 1e3} kHz, ${bw / 15e3} subcarriers of 15 kHz)`, null);
+    drawResponse("cfrWide", state, slot, 500e6, "wide span (±500 MHz): what NB-IoT is too narrow to see", bw);
+    window.vizView = { viz, scenario, shipIndex, viewerShip: viz.viewer_ship_indices[slot], pose: state.pose, ships: state.ships, rays: state.rays,
+                       seaZ: x => seaZ(scenario, x, t), swellZ: x => swellZ(scenario, x, t) };
+    document.dispatchEvent(new CustomEvent("viz:frame"));
+    const n = scenario.snapshots.length, gain = state.gain[shipIndex];
+    setText("rTime", `${t.toFixed(2)} of ${scenario.period_s.toFixed(2)} s`);
+    setText("rTimeNote", state.frac > 0
+      ? `interpolated between Sionna snapshots ${state.i + 1} and ${state.j + 1} of ${n}`
+        + (state.held ? `; paths of ${state.held} ship${state.held > 1 ? "s" : ""} held at ${state.i + 1} (path sets differ)` : "")
+      : `Sionna snapshot ${state.i + 1} of ${n}`);
+    setText("rHeight", `${state.pose.z.toFixed(2)} m`);
+    setText("rTilt", `${(state.pose.tilt * 180 / Math.PI).toFixed(1)}°`);
+    setText("rTiltNote", scenario.buoy_diameter_m ? `buoy tilt, ${scenario.buoy_diameter_m} m float` : "buoy tilt, point buoy (rides the surface at one point)");
+    setText("rGain", gain === null ? "no path" : `${gain.toFixed(1)} dB`);
+    setText("rShip", `${state.ships[slot].z.toFixed(2)} m, ${(state.ships[slot].tilt * 180 / Math.PI).toFixed(1)}°`);
+    setText("rShipNote", `ship at ${Math.round(viz.distance_m[viz.viewer_ship_indices[slot]])} m (nearest with Sionna paths): antenna height, pitch`);
+    setText("rDoppler", `${scenario.doppler_hz[state.i].toFixed(2)} Hz`);
+  }
+
+  // Playback runs on a clock in real seconds of the wave period; 1x is real time.
+  const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4];
+  const speed = () => SPEEDS[Number($("speed").value)];
+  $("speed").addEventListener("input", () => setText("speedLabel", speed() === 1 ? "1× real" : `${speed()}×`));
+  function tick(now) {
+    if (lastNow !== null && playing && scenario) {
+      playTime = (playTime + (now - lastNow) / 1000 * speed()) % scenario.period_s;
+      draw();
+    }
+    lastNow = now;
+    requestAnimationFrame(tick);
+  }
+
+  for (const [id] of SLIDERS) $(id).addEventListener("input", choose);
+  for (const [id] of MENUS) $(id).addEventListener("change", choose);
+  $("distance").addEventListener("input", draw);
+  $("snapshotsOnly").addEventListener("change", draw);
+  $("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });
+  $("play").textContent = playing ? "Pause" : "Play";
+  window.addEventListener("resize", draw);
+  load(); requestAnimationFrame(tick);
+})();
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "./vendor/OrbitControls.js";
+import { Line2 } from "./vendor/Line2.js";
+import { LineGeometry } from "./vendor/LineGeometry.js";
+import { LineMaterial } from "./vendor/LineMaterial.js";
+
+const box = document.getElementById("scene3d"), message = document.getElementById("scene3dMessage");
+const css = window.vizCss;
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio || 1);
+box.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 1, 100000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+// Static: sea outline, grid, labels. Wave: the wave surface, updated in place. Dynamic: rebuilt every frame.
+const staticGroup = new THREE.Group(), waveGroup = new THREE.Group(), dynamicGroup = new THREE.Group();
+scene.add(staticGroup, waveGroup, dynamicGroup);
+const lineMaterials = [];
+let builtFor = null, framedFor = null, framed = false, wave = null, exaggeration = 30, framing = "link";
+
+// Sionna coordinates (x along the link, y across, z up) to three.js (y up); x relative to the buoy.
+const toWorld = (x, y, z, x0) => new THREE.Vector3(x - x0, z * exaggeration, -y);
+
+function resize() {
+  const w = box.clientWidth, h = box.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  lineMaterials.forEach(m => m.resolution.set(w, h));
+}
+
+function clear(group) {
+  while (group.children.length) {
+    const o = group.children.pop();
+    o.geometry?.dispose();
+    if (o.material) {
+      const i = lineMaterials.indexOf(o.material); if (i >= 0) lineMaterials.splice(i, 1);
+      if (!o.material.userData.shared) { o.material.map?.dispose(); o.material.dispose(); }
+    }
+  }
+}
+
+function thickLine(points, color, width, opacity, dashed = false, dash = 40) {
+  const geometry = new LineGeometry();
+  geometry.setPositions(points.flatMap(p => [p.x, p.y, p.z]));
+  const material = new LineMaterial({ color, linewidth: width, transparent: opacity < 1, opacity, dashed,
+                                      dashSize: dash, gapSize: 0.6 * dash });
+  material.resolution.set(box.clientWidth, box.clientHeight);
+  lineMaterials.push(material);
+  const line = new Line2(geometry, material);
+  line.computeLineDistances();
+  return line;
+}
+
+function marker(point, color, size, opacity = 1) {
+  const geometry = new THREE.BufferGeometry().setFromPoints([point]);
+  return new THREE.Points(geometry, new THREE.PointsMaterial({ color, size, sizeAttenuation: false, transparent: opacity < 1, opacity }));
+}
+
+const seaMaterial = () => new THREE.MeshBasicMaterial({ color: css("--sea"), transparent: true, opacity: 0.22,
+                                                       side: THREE.DoubleSide, depthWrite: false });
+
+// Heights scaled so the link keeps one readable shape: the ship antenna stands about a quarter
+// of the link length tall (about x2 at 100 m, x80 at 5 km). The buoy view is at true scale,
+// like the 2D close-up. The slider overrides it.
+function autoExaggeration(view) {
+  if (framing === "buoy") return 1;
+  const d = view.viz.distance_m[view.viewerShip];
+  return Math.min(100, Math.max(1, Math.round(0.25 * d / view.viz.ship_antenna_height_m)));
+}
+
+// A round grid step near a tenth of the link length.
+const gridStep = d => [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000].find(s => s >= d / 10) || 1000;
+
+// Label sprite materials drawn every frame, made once per text and colour.
+const sharedLabels = new Map();
+function frameLabel(text, point, color, below) {
+  const key = text + "|" + color;
+  if (!sharedLabels.has(key)) {
+    const material = label(text, point, color).material;
+    material.userData.shared = true;
+    sharedLabels.set(key, material);
+  }
+  const sprite = new THREE.Sprite(sharedLabels.get(key));
+  sprite.scale.copy(sharedLabels.get(key).userData.scale);
+  sprite.center.set(0.5, below ? 1.3 : -0.3);
+  sprite.position.copy(point);
+  return sprite;
+}
+
+function label(text, point, color) {
+  const canvas = document.createElement("canvas"), ratio = 2, font = 13 * ratio;
+  const ctx = canvas.getContext("2d"); ctx.font = `${font}px system-ui, sans-serif`;
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 12 * ratio; canvas.height = font + 10 * ratio;
+  ctx.font = `${font}px system-ui, sans-serif`; ctx.fillStyle = color; ctx.textBaseline = "middle";
+  ctx.fillText(text, 6 * ratio, canvas.height / 2);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), sizeAttenuation: false, depthTest: false }));
+  sprite.scale.set(canvas.width / canvas.height * 0.045, 0.045, 1);
+  sprite.material.userData.scale = sprite.scale.clone();
+  sprite.center.set(0.5, -0.3);
+  sprite.position.copy(point);
+  return sprite;
+}
+
+// The sea area drawn around the link: from just behind the buoy to past the ship, clipped to the sea mesh.
+function linkExtent(viz, d) {
+  const sea = viz.sea, x0 = viz.buoy_x_m;
+  return [Math.max(sea.x_min_m, x0 - 0.1 * d), Math.min(sea.x_max_m, x0 + 1.15 * d),
+          Math.max(-sea.half_width_m, -0.35 * d), Math.min(sea.half_width_m, 0.35 * d)];
+}
+
+function buildStatic(view) {
+  clear(staticGroup);
+  const viz = view.viz, x0 = viz.buoy_x_m, d = viz.distance_m[view.viewerShip], step = gridStep(d);
+  if (view.scenario.sea_kind === "flat") {
+    // The flat sea mesh in Sionna's scene: one rectangle at z = 0.
+    const { x_min_m: xa, x_max_m: xb, half_width_m: y } = viz.sea;
+    const geometry = new THREE.BufferGeometry().setFromPoints([[xa, -y], [xb, -y], [xb, y], [xa, y]].map(([x, yy]) => toWorld(x, yy, 0, x0)));
+    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    staticGroup.add(new THREE.Mesh(geometry, seaMaterial()),
+                    new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: css("--sea") })));
+  }
+  // A grid at mean sea level around the link, its step near a tenth of the link length, gives distance cues.
+  const [xa, xb, ya, yb] = linkExtent(viz, d);
+  const grid = [];
+  for (let x = x0 + Math.ceil((xa - x0) / step) * step; x <= xb; x += step) grid.push(toWorld(x, ya, 0, x0), toWorld(x, yb, 0, x0));
+  for (let y = Math.ceil(ya / step) * step; y <= yb; y += step) grid.push(toWorld(xa, y, 0, x0), toWorld(xb, y, 0, x0));
+  staticGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(grid),
+    new THREE.LineBasicMaterial({ color: css("--sea"), transparent: true, opacity: 0.25 })));
+  staticGroup.add(label(`grid ${step} m`, toWorld(xa + step, ya, 0, x0), css("--muted")));
+  // Ships closer than an eighth of the selected distance bunch up at the buoy; leave them unlabelled.
+  for (const s of viz.viewer_ship_indices.filter(s => viz.distance_m[s] >= d / 8))
+    staticGroup.add(label(viz.distance_m[s] >= 1000 ? `${(viz.distance_m[s] / 1000).toFixed(1)} km` : `${Math.round(viz.distance_m[s])} m`,
+                          toWorld(x0 + viz.distance_m[s], 0, viz.ship_antenna_height_m, x0), css("--ship")));
+}
+
+// The wave mesh in Sionna's scene over the link area, from its facet corners; the surface keeps
+// its buffers and only moves its corners while their number stays the same.
+function buildWave(view) {
+  const { viz, scenario } = view, sea = viz.sea, x0 = viz.buoy_x_m;
+  const step = (sea.x_max_m - sea.x_min_m) / scenario.sea_segments;
+  const [xa, xb, ya, yb] = linkExtent(viz, viz.distance_m[view.viewerShip]);
+  const first = Math.ceil((xa - sea.x_min_m) / step), last = Math.floor((xb - sea.x_min_m) / step);
+  const stride = Math.max(1, Math.ceil((last - first) / 6000));      // display only: at most 6000 facets drawn
+  const corners = [];
+  for (let c = first; c <= last; c += stride) corners.push(sea.x_min_m + c * step);
+  if (!wave || wave.count !== corners.length) {
+    clear(waveGroup);
+    const geometry = new THREE.BufferGeometry(), index = [];
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6 * corners.length), 3));
+    for (let c = 1; c < corners.length; c++) index.push(2 * c - 2, 2 * c, 2 * c + 1, 2 * c - 2, 2 * c + 1, 2 * c - 1);
+    geometry.setIndex(index);
+    const mesh = new THREE.Mesh(geometry, seaMaterial());
+    mesh.frustumCulled = false;                                      // its bounds move every frame
+    waveGroup.add(mesh);
+    wave = { count: corners.length, position: geometry.attributes.position };
+  }
+  const positions = wave.position.array, profile = [];
+  corners.forEach((x, c) => {
+    const z = view.seaZ(x), p = toWorld(x, ya, z, x0), q = toWorld(x, yb, z, x0);
+    positions.set([p.x, p.y, p.z, q.x, q.y, q.z], 6 * c); profile.push(toWorld(x, 0, z, x0));
+  });
+  wave.position.needsUpdate = true;
+  dynamicGroup.add(thickLine(profile, css("--sea"), 2, 0.9));
+}
+
+function buildDynamic(view) {
+  clear(dynamicGroup);
+  const { viz, scenario, pose } = view, x0 = viz.buoy_x_m;
+  const buoy = toWorld(pose.x, 0, pose.z, x0);
+  const mast = viz.buoy_antenna_above_water_m;
+  const base = toWorld(pose.x - Math.sin(pose.tilt) * mast, 0, pose.z - Math.cos(pose.tilt) * mast, x0);
+  dynamicGroup.add(thickLine([base, buoy], css("--buoy"), 3, 1), marker(buoy, css("--buoy"), 10));
+
+  if (scenario.sea_kind === "swell") buildWave(view);
+  else {
+    // The swell that moves the buoy; it is not in Sionna's scene (limitation L5).
+    const reach = viz.distance_m[viz.distance_m.length - 1], swell = [];
+    for (let x = 0; x <= reach; x += scenario.swell_length_m / 12) swell.push(toWorld(x0 + x, 0, view.swellZ(x0 + x), x0));
+    dynamicGroup.add(thickLine(swell, css("--sea"), 1.5, 0.8, true, scenario.swell_length_m / 8));
+  }
+
+  const rays = view.rays;                        // Sionna's paths, interpolated between snapshots by the main script
+  const strongest = Math.max(...rays.flat().map(p => p[0]));
+  viz.viewer_ship_indices.forEach((s, j) => {
+    const selected = s === view.viewerShip, opacity = selected ? 1 : 0.28;
+    // The ship antenna at its pose, its mast down to the waterline along the tilt.
+    const q = view.ships[j], shipMast = viz.ship_antenna_height_m;
+    const ship = toWorld(q.x, 0, q.z, x0);
+    const shipBase = toWorld(q.x - Math.sin(q.tilt) * shipMast, 0, q.z - Math.cos(q.tilt) * shipMast, x0);
+    dynamicGroup.add(thickLine([shipBase, ship], css("--ship"), selected ? 3 : 1.5, opacity),
+                     marker(ship, css("--ship"), selected ? 10 : 6));
+    for (const [power, points] of rays[j]) {
+      const width = Math.max(1, 5 + (power - strongest) / 6);
+      const color = points.length ? css("--reflect") : css("--direct");
+      const bounces = points.map(([x, y, z]) => toWorld(x, y, z, x0));
+      dynamicGroup.add(thickLine([buoy, ...bounces, ship], color, width, opacity));
+      // Each bounce point Sionna found on the sea, so reflections close to the buoy stand out.
+      for (const b of bounces) dynamicGroup.add(marker(b, css("--reflect"), selected ? 11 : 7, selected ? 1 : 0.5));
+    }
+    // Ships bunched at the buoy (under an eighth of the selected distance) are left unlabelled, as in buildStatic.
+    if (!rays[j].some(p => p[1].length) && viz.distance_m[s] >= viz.distance_m[view.viewerShip] / 8)
+      dynamicGroup.add(frameLabel("no sea reflection", ship, css("--reflect"), true));
+  });
+
+  if (!framed) {
+    // Camera presets, all seen from the side and a little above: fit a box of the given width
+    // (along the link) and height into the view; the distance comes from the camera's field of view.
+    const dLink = viz.distance_m[view.viewerShip], dAll = viz.distance_m[viz.distance_m.length - 1];
+    let target, width, height;
+    if (framing === "buoy") {
+      target = buoy.clone(); width = Math.max(30, 6 * mast * exaggeration); height = width / 2;
+    } else {
+      const d = framing === "whole" ? dAll : dLink;
+      target = toWorld(x0 + d / 2, 0, viz.ship_antenna_height_m / 2, x0);
+      width = d; height = viz.ship_antenna_height_m * exaggeration;
+    }
+    const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), tanH = tanV * camera.aspect;
+    const distance = 1.15 * Math.max(width / 2 / tanH, height / 2 / tanV);
+    const direction = new THREE.Vector3(-0.12, 0.32, 1).normalize();
+    controls.target.copy(target);
+    camera.position.copy(target).addScaledVector(direction, distance);
+    controls.update(); framed = true;
+  }
+}
+
+function refresh() {
+  const view = window.vizView;
+  if (!view) return;
+  if (!view.scenario) {
+    message.textContent = view.waiting; message.hidden = false;
+    clear(staticGroup); clear(waveGroup); clear(dynamicGroup); wave = null; builtFor = null;
+    return;
+  }
+  message.hidden = true;
+  if (document.getElementById("autoHeight").checked) {
+    exaggeration = autoExaggeration(view);
+    document.getElementById("exaggeration").value = exaggeration;
+    document.getElementById("exaggerationLabel").textContent = exaggeration;
+  }
+  const framingKey = [exaggeration, view.viewerShip, framing].join("|");
+  if (framedFor !== framingKey) { framed = false; framedFor = framingKey; }
+  const staticKey = [view.viz.updated, view.scenario.sea_kind, framingKey].join("|");
+  if (builtFor !== staticKey) { buildStatic(view); builtFor = staticKey; }
+  if (view.scenario.sea_kind !== "swell" && wave) { clear(waveGroup); wave = null; }
+  buildDynamic(view);
+}
+
+document.addEventListener("viz:frame", refresh);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  builtFor = null; clear(waveGroup); wave = null;
+  clear(dynamicGroup); for (const m of sharedLabels.values()) { m.map.dispose(); m.dispose(); } sharedLabels.clear();
+  refresh();
+});
+document.getElementById("exaggeration").addEventListener("input", e => {
+  document.getElementById("autoHeight").checked = false;
+  exaggeration = Number(e.target.value);
+  document.getElementById("exaggerationLabel").textContent = exaggeration;
+  refresh();
+});
+document.getElementById("distance").addEventListener("change", () => { framed = false; refresh(); });
+document.getElementById("autoHeight").addEventListener("change", refresh);
+for (const [id, kind] of [["viewBuoy", "buoy"], ["viewLink", "link"], ["viewWhole", "whole"]])
+  document.getElementById(id).addEventListener("click", () => { framing = kind; framed = false; refresh(); });
+window.addEventListener("resize", resize);
+resize();
+(function animate() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(animate); })();
+refresh();
+</script>
+</body>
+</html>
