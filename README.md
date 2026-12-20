@@ -100,3 +100,9 @@ Read `results/realistic_wave_check/record.json` for missed, shifted, duplicated 
 Run `bash scripts/viewer.sh` after the buoy-and-ship study or `bash scripts/viewer.sh network` after the network suite. Open the local address it prints. Stop the server with Ctrl-C. The viewers draw the saved paths. Motion between snapshots is interpolated for display.
 
 [maritime/](maritime/) contains the scene, wave, channel and allocation models. [scripts/](scripts/) contains the experiments and analysis, [tests/](tests/) the unit tests and [viewer/](viewer/) the browser code. The viewer bundles [three.js r160](https://github.com/mrdoob/three.js/tree/r160) under its [MIT licence](viewer/vendor/LICENSE). The line modules use local imports.
+
+## License
+
+Zhouyou Gu is the author of the maritime simulator. The original code in this repository is available under the [MIT License](LICENSE).
+
+Copyright (c) 2026 Zhouyou Gu
